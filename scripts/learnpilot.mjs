@@ -35,6 +35,7 @@ async function main() {
   const shell = desktop ? await import('electron') : null;
   const runtime = new SourceRuntime({
     learnPilot: true,
+    studentLayout: process.argv.includes('--student-layout'),
     log(chunk) {
       const line = chunk.toString().trim();
       if (line.startsWith('[learnpilot]') || (line.startsWith('{') && line.includes('"elapsed_us"'))) console.log(line);

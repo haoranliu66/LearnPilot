@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Desktop, [switch]$Rebuild, [switch]$BuildOnly)
+param([switch]$Desktop, [switch]$Rebuild, [switch]$BuildOnly, [switch]$StudentLayout)
 
 $ErrorActionPreference = 'Stop'
 $initialPath = $env:Path
@@ -23,12 +23,14 @@ try {
     if (!(Test-Path -LiteralPath '.\.venv\Scripts\python.exe') -or !(Test-Path -LiteralPath '.\web\node_modules\next')) {
         throw 'Missing Python or Next dependencies. See LEARNPILOT.md'
     }
+    $launcherArgs = @((Join-Path $PSScriptRoot 'scripts\learnpilot.mjs'))
+    if ($StudentLayout) { $launcherArgs += '--student-layout' }
     if ($Desktop) {
         $electron = & $env:LEARNPILOT_NODE -p "require('./apps/desktop/node_modules/electron')"
         if ($LASTEXITCODE) { throw 'Electron is unavailable' }
-        & $electron (Join-Path $PSScriptRoot 'scripts\learnpilot.mjs') | Out-Host
+        & $electron @launcherArgs | Out-Host
     } else {
-        & $env:LEARNPILOT_NODE (Join-Path $PSScriptRoot 'scripts\learnpilot.mjs')
+        & $env:LEARNPILOT_NODE @launcherArgs
     }
     if ($LASTEXITCODE) { throw "LearnPilot exited with code $LASTEXITCODE" }
 } finally {

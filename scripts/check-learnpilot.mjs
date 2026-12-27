@@ -14,7 +14,8 @@ const { chromium, _electron } = requireWeb('playwright');
 const { expect } = requireWeb('@playwright/test');
 const destination = path.resolve(process.argv[2]);
 const desktop = process.argv.includes('--desktop');
-const target = desktop ? 'desktop' : 'web';
+const defaultUI = process.argv.includes('--default-ui');
+const target = (desktop ? 'desktop' : 'web') + (defaultUI ? '-deeptutor' : '');
 const output = name => path.join(destination, target + '-' + name);
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'learnpilot-test-'));
 await mkdir(destination, { recursive: true });
@@ -79,16 +80,16 @@ try {
     const requireShell = createRequire(path.join(sourcePath, 'apps/desktop/package.json'));
     electron = await _electron.launch({
       executablePath: requireShell('electron'), cwd: sourcePath,
-      args: [path.join(sourcePath,'scripts/learnpilot.mjs'), '--headless-check'],
+      args: [path.join(sourcePath,'scripts/learnpilot.mjs'), '--headless-check', ...(defaultUI ? [] : ['--student-layout'])],
       env: {...process.env, LEARNPILOT_NODE: process.execPath, LEARNPILOT_HOME: tmp}, timeout: 100000,
     });
     electron.process().stdout.on('data', log);
     page = await electron.firstWindow({timeout:160000});
-    await page.waitForURL('**/learning', {timeout:60000});
+    await page.waitForURL(defaultUI ? '**/chat' : '**/learning', {timeout:60000});
     url = page.url();
     done('Electron', await electron.evaluate(() => process.versions.electron));
   } else {
-    runtime = new SourceRuntime({learnPilot:true, log});
+    runtime = new SourceRuntime({learnPilot:true, studentLayout:!defaultUI, log});
     runtime.on('status', state => { if (state.step) log('[learnpilot] ' + state.step); });
     url = await startPilot(runtime, path.join(tmp, 'workspace'));
     assert.equal(runtime.state.phase,'ready');
@@ -105,7 +106,45 @@ try {
     const u = new URL(r.url());
     requests.push({origin:u.origin, path:u.pathname});
   });
-  if (!desktop) await page.goto(url,{waitUntil:'domcontentloaded'});
+  if (!desktop) await page.goto(defaultUI ? new URL('/', url).href : url, {waitUntil:'domcontentloaded'});
+  if (defaultUI) await checkDeepTutor();
+  else await checkStudent();
+} catch (e) {
+  if (page) await page.screenshot({path:path.join(tmp, 'failed.png'), timeout:3000}).catch(()=>{});
+  throw e;
+} finally {
+  if (browser) await browser.close();
+  if (electron) await electron.close();
+  if (runtime) await runtime.stop();
+  if (url) {
+    const stopped = !await probe(url);
+    done('Web stopped', stopped);
+    if (!stopped) process.exitCode = 1;
+  }
+  await writeFile(output('acceptance.json'),JSON.stringify({steps,events,timings,errors},null,2)+'\n');
+}
+
+async function checkDeepTutor() {
+  assert.equal(new URL(url).pathname, '/chat');
+  const ready = await page.request.get(new URL('/api/learnpilot/v1/health/ready', url).href);
+  assert.equal(ready.status(), 200);
+  for (const route of ['/chat', '/learning']) {
+    if (route === '/learning') {
+      await page.goto(new URL(route, url).href, {waitUntil:'domcontentloaded', timeout:90000});
+    }
+    await expect(page).toHaveURL(new URL(route, url).href);
+    const sidebar = page.locator('[data-desktop-shell] [data-desktop-sidebar]');
+    await expect(sidebar).toBeVisible({timeout:40000});
+    await expect(sidebar.locator('a[href="' + route + '"]').first()).toBeVisible();
+    await expect(page.locator('[data-desktop-main]')).toBeVisible();
+    await expect(page.locator('output[aria-label="PDF 页序"]')).toHaveCount(0);
+    await shot(route.slice(1));
+    done('DeepTutor workspace ' + route);
+  }
+  assert.deepEqual(errors, []);
+}
+
+async function checkStudent() {
   await page.evaluate(() => window.addEventListener('learnpilot:viewport', e => { window.lastAnchor = e.detail; }));
   await isPage(1);
   await expect(page.locator('[data-reader-unit="1"]')).toContainText('从数表读变化');
@@ -210,17 +249,4 @@ try {
   const trace = timings.filter(t=>t.request_id===first && t.status===200);
   assert.deepEqual(trace.map(t=>t.service).sort(),['deeptutor','go','rust']);
   done('correlated timing (microseconds)', trace);
-} catch (e) {
-  if (page) await page.screenshot({path:path.join(tmp, 'failed.png'), timeout:3000}).catch(()=>{});
-  throw e;
-} finally {
-  if (browser) await browser.close();
-  if (electron) await electron.close();
-  if (runtime) await runtime.stop();
-  if (url) {
-    const stopped = !await probe(url);
-    done('Web stopped', stopped);
-    if (!stopped) process.exitCode = 1;
-  }
-  await writeFile(output('acceptance.json'),JSON.stringify({steps,events,timings,errors},null,2)+'\n');
 }

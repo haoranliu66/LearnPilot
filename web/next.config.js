@@ -136,7 +136,7 @@ const nextConfig = {
   },
 
   // Move dev indicator to bottom-right corner
-  devIndicators: process.env.LEARNPILOT_ENABLED === "1" ? false : {
+  devIndicators: process.env.LEARNPILOT_STUDENT_UI === "1" ? false : {
     position: "bottom-right",
   },
 
@@ -162,7 +162,7 @@ const nextConfig = {
       // redirect() throws mid-render, and React 19.2's dev performance track
       // then measures that aborted render with a negative end time — the
       // "cannot have a negative time stamp" overlay (vercel/next.js#86060).
-      { source: "/", destination: process.env.LEARNPILOT_ENABLED === "1" ? "/learning" : "/chat", permanent: false },
+      { source: "/", destination: process.env.LEARNPILOT_STUDENT_UI === "1" ? "/learning" : "/chat", permanent: false },
       // Existing clips used the singular URL; preserve their record query.
       { source: "/notebook/:path*", destination: "/notebooks/:path*", permanent: true },
       { source: "/mastery/:pathId/study", destination: "/learning/mastery/:pathId/sessions", statusCode: 301 },

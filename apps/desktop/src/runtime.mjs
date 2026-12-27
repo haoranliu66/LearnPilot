@@ -58,10 +58,11 @@ export async function stageWeb(sourcePath, cachePath) {
 }
 
 export class SourceRuntime extends EventEmitter {
-  constructor({ log = () => {}, learnPilot = false } = {}) {
+  constructor({ log = () => {}, learnPilot = false, studentLayout = false } = {}) {
     super();
     this.group = new ProcessGroup(log);
     if (learnPilot) this.services = new LearningServices(log);
+    this.studentLayout = learnPilot && studentLayout;
     this.controller = new AbortController();
     this.state = { protocolVersion: 1, phase: 'idle' };
   }
@@ -87,7 +88,7 @@ export class SourceRuntime extends EventEmitter {
       const backendPort = await availablePort(18801);
       const frontendPort = await availablePort(18802);
       const backendURL = `http://127.0.0.1:${backendPort}`;
-      const url = `http://127.0.0.1:${frontendPort}${this.services ? '/learning' : ''}`;
+      const url = `http://127.0.0.1:${frontendPort}${this.services ? (this.studentLayout ? '/learning' : '/chat') : ''}`;
       const env = {
         ...process.env,
         PATH: runtimePath(config.nodePath, config.pythonPath),
@@ -126,11 +127,16 @@ export class SourceRuntime extends EventEmitter {
       if (config.mode === 'source') await this.group.run(config.nodePath, [path.join(webPath, 'scripts/copy-pdfjs-assets.mjs')], { cwd: webPath, env });
       let privateEnv = {};
       if (this.services) {
-        // Only the staged copy uses a local-font root layout. Source stays intact.
-        await cp(path.join(webPath, 'components/learnpilot/OfflineLayout.tsx'), path.join(webPath, 'app/layout.tsx'));
-        env.LEARNPILOT_ENABLED = '1';
-        env.DEEPTUTOR_CHAT_ENGINE = 'python';
-        privateEnv = await this.services.start(config.sourcePath);
+        // Keep DeepTutor's providers, sidebar and chat home unless explicitly opted out.
+        env.LEARNPILOT_STUDENT_UI = this.studentLayout ? '1' : '0';
+        if (this.studentLayout) {
+          await cp(path.join(webPath, 'components/learnpilot/OfflineLayout.tsx'), path.join(webPath, 'app/layout.tsx'));
+        }
+        privateEnv = {
+          ...await this.services.start(config.sourcePath),
+          LEARNPILOT_ENABLED: '1',
+          DEEPTUTOR_CHAT_ENGINE: 'python',
+        };
         this.controller.signal.throwIfAborted();
       }
       this.update({ step: 'startingCore' });

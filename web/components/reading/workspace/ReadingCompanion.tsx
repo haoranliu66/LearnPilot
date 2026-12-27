@@ -75,7 +75,19 @@ const SaveToNotebookModal = dynamic(
 const COMPOSER_FADE =
   "linear-gradient(to bottom, #000 calc(100% - 32px), transparent)";
 
-export function ReadingCompanion({
+type CompanionSlot = { head?: React.ReactNode; children: React.ReactNode };
+
+export function ReadingCompanion(props: CompanionSlot | React.ComponentProps<typeof ChatCompanion>) {
+  if (!("children" in props)) return <ChatCompanion {...props} />;
+  return (
+    <aside className="dt-reading-companion absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] min-h-0 min-w-0 flex-col bg-[var(--card)] shadow-[-18px_0_42px_rgba(0,0,0,.12)] dark:bg-[var(--background)] xl:static xl:row-span-2 xl:row-start-1 xl:w-auto xl:shadow-none xl:[grid-column:-2/-1]">
+      {props.head}
+      {props.children}
+    </aside>
+  );
+}
+
+function ChatCompanion({
   workspaceId,
   material,
   activeConversation,
@@ -364,8 +376,7 @@ export function ReadingCompanion({
   );
 
   return (
-    <aside className="dt-reading-companion absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] min-h-0 min-w-0 flex-col bg-[var(--card)] shadow-[-18px_0_42px_rgba(0,0,0,.12)] dark:bg-[var(--background)] xl:static xl:row-span-2 xl:row-start-1 xl:w-auto xl:shadow-none xl:[grid-column:-2/-1]">
-      {head}
+    <ReadingCompanion head={head}>
       {/* Its own header on its own sheet: what the companion is doing and
           its three controls sit with it, not across the page in the bar.
           The question list opens here, over the conversation it jumps
@@ -510,6 +521,6 @@ export function ReadingCompanion({
         onAutoOpen={() => setViewerOpen(true)}
       />
       <ChatViewerBridges viewerPanelRef={viewerPanelRef} />
-    </aside>
+    </ReadingCompanion>
   );
 }

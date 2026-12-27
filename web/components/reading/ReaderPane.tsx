@@ -46,6 +46,7 @@ import { passagePrompts } from "@/lib/reading-passage-prompts";
 import {
   PdfDocumentView,
   type JumpRequest,
+  type LocalPdf,
   type SelectionPayload,
 } from "./PdfDocumentView";
 import { ReadingExtensionBar } from "./ReadingExtensionBar";
@@ -178,7 +179,30 @@ export interface ReaderPaneProps {
  *   write removes it again and surfaces the error. Waiting for a round trip
  *   before showing ink makes highlighting feel broken.
  */
-export function ReaderPane({
+type LocalReaderProps = {
+  localPdf: LocalPdf;
+  materialId: string;
+  unitCount: number;
+  externalJump: JumpRequest | null;
+};
+
+export function ReaderPane(props: ReaderPaneProps | LocalReaderProps) {
+  // Browser-owned PDF. No workspace upload, annotation writes or model requests.
+  if ("localPdf" in props) return (
+    <PdfDocumentView
+      key={props.materialId}
+      materialId={props.materialId}
+      localPdf={props.localPdf}
+      unitCount={props.unitCount}
+      jump={props.externalJump}
+      annotations={[]}
+      onSelection={() => {}}
+    />
+  );
+  return <WorkspaceReaderPane {...props} />;
+}
+
+function WorkspaceReaderPane({
   onClose,
   sessionId,
   externalJump = null,

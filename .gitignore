@@ -302,3 +302,9 @@ dmypy.json
 *.mp3
 *.wav
 *.ogg
+
+# LearnPilot development builds and authored offline PDF
+/services/compute-rs/target/
+/services/learning-go/learning-go.exe
+/.learnpilot-bin/
+!web/public/learnpilot/linear.pdf

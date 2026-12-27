@@ -1,5 +1,7 @@
 """Assemble installed modules without changing their authentication policies."""
 
+import os
+
 from fastapi import Depends, FastAPI
 
 from deeptutor.api.router_loader import RouterLoader
@@ -40,3 +42,11 @@ def mount_module_routes(app: FastAPI, loader: RouterLoader) -> None:
         tags=["modules"],
         dependencies=[Depends(require_auth)],
     )
+
+    if os.environ.get("LEARNPILOT_ENABLED") == "1":
+        loader.include(
+            "deeptutor.api.routers.learnpilot:router",
+            prefix="/api/learnpilot/v1",
+            tags=["learnpilot"],
+            dependencies=policies["authenticated"],
+        )

@@ -1,0 +1,5 @@
+{
+  "session_id": "example_session",
+  "operation_id": "f293987cbfff4cd1aa5abfaedc567808",
+  "linear": { "k": -2, "b": 4, "xs": [0, 2] }
+}

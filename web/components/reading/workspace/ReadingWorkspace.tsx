@@ -766,3 +766,44 @@ export function ReadingWorkspacePage() {
     </ReadingActionsProvider>
   );
 }
+
+/** Keep both panes mounted during a help detour, including the live PDF worker. */
+export function StudentReadingWorkspace({
+  localPdf, materialId, count, jump, open, docked, toolbar, companion, head, onClose,
+}: {
+  localPdf: import("../PdfDocumentView").LocalPdf;
+  materialId: string;
+  count: number;
+  jump: JumpRequest | null;
+  open: boolean;
+  docked: boolean;
+  toolbar: React.ReactNode;
+  head: React.ReactNode;
+  companion: React.ReactNode;
+  onClose: () => void;
+}) {
+  const panels = useReadingPanelLayout({
+    enabled: docked, navigatorOpen: false, companionOpen: open, companionDocked: docked,
+  });
+  return (
+    <div className="relative grid h-full min-w-0" ref={panels.gridRef} style={panels.gridStyle}>
+      <section className="flex min-h-0 min-w-0 flex-col" inert={open && !docked}>
+        {toolbar}
+        <div className="min-h-0 flex-1">
+          <ReaderPane localPdf={localPdf} materialId={materialId} unitCount={count} externalJump={jump} />
+        </div>
+      </section>
+      {panels.showCompanionHandle && (
+        <ReadingPanelSeparator label="调整导学助手宽度" width={panels.companionWidth}
+          min={panels.companionMin} max={panels.companionMax} direction={-1}
+          onResize={panels.resizeCompanion} />
+      )}
+      {open && !docked && (
+        <button aria-label="关闭遮罩" className="absolute inset-0 z-20 bg-black/25" onClick={onClose} />
+      )}
+      <div className="contents" style={open ? undefined : { display: "none" }}>
+        <ReadingCompanion head={head}>{companion}</ReadingCompanion>
+      </div>
+    </div>
+  );
+}

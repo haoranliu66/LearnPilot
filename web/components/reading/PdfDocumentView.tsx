@@ -117,7 +117,14 @@ export interface JumpRequest {
   nonce: number;
 }
 
+export interface LocalPdf {
+  url: string;
+  onOpen: (count: number) => void;
+  onViewport: (page: number, fraction: number, zoom: number) => void;
+}
+
 export interface PdfDocumentViewProps {
+  localPdf?: LocalPdf;
   materialId: string;
   unitCount: number;
   annotations: AnnotationItem[];
@@ -138,6 +145,7 @@ export interface PdfDocumentViewProps {
  * exhaust canvas memory long before the user reached the end.
  */
 export function PdfDocumentView({
+  localPdf,
   materialId,
   unitCount,
   annotations,
@@ -175,7 +183,7 @@ export function PdfDocumentView({
   // switch must keep the mounted pages (and their scroll anchor) intact.
   // A fixed initial zoom already has an honest page box, so it starts painted.
   const [pagesPainted, setPagesPainted] = useState(
-    () => !cropsPageMargins(loadPdfZoom()),
+    () => Boolean(localPdf) || !cropsPageMargins(loadPdfZoom()),
   );
   // What the pane can give the page. The page's own width is derived from this
   // and the zoom preference, so a zoom change is never mistaken for a resize.
@@ -183,10 +191,10 @@ export function PdfDocumentView({
   // Seeded from storage lazily: the stored zoom never reaches the server
   // render, because the page width stays 0 and the toolbar stays unmounted
   // until the ResizeObserver and the document loader have both run.
-  const [zoom, setZoom] = useState<PdfZoomPreference>(loadPdfZoom);
+  const [zoom, setZoom] = useState<PdfZoomPreference>(() => localPdf ? { mode: "fit" } : loadPdfZoom());
   // Mirrors `zoom` for the wheel/keydown handlers, which must read the
   // preference without being re-registered on every gesture frame.
-  const zoomRef = useRef<PdfZoomPreference>(DEFAULT_PDF_ZOOM);
+  const zoomRef = useRef<PdfZoomPreference>(zoom);
   // Debounced write of a gesture's settled zoom.
   const settleRef = useRef<number | null>(null);
   // The value the pending debounce would have written, so unmount can flush it.
@@ -249,7 +257,7 @@ export function PdfDocumentView({
       if (settleRef.current === null) return;
       clearTimeout(settleRef.current);
       settleRef.current = null;
-      savePdfZoom(pendingSaveRef.current);
+      if (!localPdf) savePdfZoom(pendingSaveRef.current);
     };
     const onHide = () => {
       if (document.visibilityState === "hidden") flush();
@@ -266,7 +274,7 @@ export function PdfDocumentView({
       settleRef.current = null;
       controlsHideRef.current = null;
     };
-  }, []);
+  }, [localPdf]);
 
   const doc = loaded?.materialId === materialId ? loaded.doc : null;
   const fallbackRatio =
@@ -429,7 +437,7 @@ export function PdfDocumentView({
       try {
         const pdfjs = await loadPdfjs();
         const loadingTask = pdfjs.getDocument({
-          url: rawMaterialUrl(materialId),
+          url: localPdf?.url ?? rawMaterialUrl(materialId),
           // PDF.js loads OpenJPEG/JBIG2/QCMS from these assets when a PDF uses
           // JPEG2000 or other formats that are not decoded in pure JS.
           wasmUrl: pdfjsWasmUrl(),
@@ -453,6 +461,7 @@ export function PdfDocumentView({
         const first = await opened.getPage(1);
         const viewport = first.getViewport({ scale: 1 });
         if (cancelled) return;
+        localPdf?.onOpen(opened.numPages);
         setLoaded({
           materialId,
           doc: opened,
@@ -479,7 +488,7 @@ export function PdfDocumentView({
       // document leaks a worker port for the life of the session.
       void task?.destroy();
     };
-  }, [materialId, t]);
+  }, [materialId, t, localPdf]);
 
   // -- width ---------------------------------------------------------------
 
@@ -639,10 +648,10 @@ export function PdfDocumentView({
       pendingSaveRef.current = next;
       settleRef.current = window.setTimeout(() => {
         settleRef.current = null;
-        savePdfZoom(next);
+        if (!localPdf) savePdfZoom(next);
       }, 150);
     },
-    [captureAnchor, captureModeAnchor, widthFor],
+    [captureAnchor, captureModeAnchor, widthFor, localPdf],
   );
 
   /** What the page is drawn at right now, used as the base for one step. */
@@ -810,11 +819,11 @@ export function PdfDocumentView({
       event.preventDefault();
       if (action === "increase") zoomBy(1);
       if (action === "decrease") zoomBy(-1);
-      if (action === "reset") applyZoom(DEFAULT_PDF_ZOOM);
+      if (action === "reset") applyZoom(localPdf ? { mode: "fit" } : DEFAULT_PDF_ZOOM);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [applyZoom, zoomBy]);
+  }, [applyZoom, zoomBy, localPdf]);
 
   // -- which page is on screen --------------------------------------------
 
@@ -837,7 +846,7 @@ export function PdfDocumentView({
       frame = 0;
       const rootRect = root.getBoundingClientRect();
       const pages = root.querySelectorAll<HTMLElement>("[data-reader-unit]");
-      let best: { locator: number; covered: number } | null = null;
+      let best: { locator: number; covered: number; fraction: number } | null = null;
       for (const page of pages) {
         const rect = page.getBoundingClientRect();
         const covered =
@@ -846,8 +855,11 @@ export function PdfDocumentView({
         if (covered <= 0) continue;
         const locator = Number(page.dataset.readerUnit ?? "0");
         if (!locator) continue;
-        if (!best || covered > best.covered) best = { locator, covered };
+        if (!best || covered > best.covered) {
+          best = { locator, covered, fraction: Math.max(0, (rootRect.top - rect.top) / rect.height) };
+        }
       }
+      if (best) localPdf?.onViewport(best.locator, best.fraction, zoomPercent / 100);
       if (best)
         setVisibleLocator((current) =>
           current === best.locator ? current : best.locator,
@@ -866,7 +878,7 @@ export function PdfDocumentView({
       root.removeEventListener("scroll", onScroll);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [doc, unitCount, pageWidth]);
+  }, [doc, unitCount, pageWidth, localPdf, zoomPercent]);
 
   useEffect(() => {
     onVisibleLocatorChange?.(visibleLocator);
@@ -1157,7 +1169,7 @@ export function PdfDocumentView({
         <PdfZoomControls
           preference={zoom}
           effectivePercent={zoomPercent}
-          visible={controlsVisible}
+          visible={!!localPdf || controlsVisible}
           // Asked of the same function the buttons call, so a control is
           // disabled exactly when pressing it would draw the same width.
           canZoomIn={canStepPdfZoom(
@@ -1186,7 +1198,7 @@ export function PdfDocumentView({
           onZoomIn={() => zoomBy(1)}
           onZoomOut={() => zoomBy(-1)}
           onSelect={applyZoom}
-          onReset={() => applyZoom(DEFAULT_PDF_ZOOM)}
+          onReset={() => applyZoom(localPdf ? { mode: "fit" } : DEFAULT_PDF_ZOOM)}
         />
       )}
     </div>

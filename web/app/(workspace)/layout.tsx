@@ -16,6 +16,7 @@ export default function WorkspaceLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  if (process.env.LEARNPILOT_ENABLED === "1") return children;
   return (
     <CapabilityAccessProvider>
       <PageCustomizationProvider>
